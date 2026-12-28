@@ -76,6 +76,25 @@ const isQuestion = text => {
 }
 
 /**
+ * Imperatives that ask the candidate to do something ("你介绍一下自己",
+ * "简单说一下你的项目", "做个自我介绍", "please walk me through...").
+ * Chinese questions often carry no ？ or 吗, so keyword rules alone miss them.
+ */
+const REQUEST_PATTERN = /(介绍|说说|说一下|讲讲|讲一下|谈一谈|谈谈|聊一聊|聊聊|描述|举例|举个例子|讲讲你|你的经历|说说你|做个|做一个|自我介|写一下|写一段|写个|画一下|推导|手撕|实现一下|解释一下|分析一下|对比一下|解释下|分析下|说说看|讲讲看|说下|看下|看一下|描述下)/
+
+/** Whether the other side is inviting the candidate to answer, not chatting. */
+const isRequest = text => {
+  const trimmed = String(text).trim()
+  if (trimmed.length < 4) return false
+  // The recognizer can cut a sentence short ("简单的做一下自我介。"), so test the
+  // first three characters of each request cue as well (介绍 → 介, 自我介 → 自我).
+  if (REQUEST_PATTERN.test(trimmed)) return true
+  return REQUEST_PATTERN.test(trimmed.replace(/[。.!！?？\s]$/g, ''))
+}
+
+const isPrompt = text => isQuestion(text) || isRequest(text)
+
+/**
  * Listen to the default output device and turn speech into transcript lines.
  * @param ctx - Host context.
  * @param config - row config from cordis.patch.yml.
@@ -366,10 +385,10 @@ export function apply(ctx, config = {}) {
         } else if (options.judge) {
           const contextLines = state.segments.slice(-3).map(item => item.text)
           const verdict = await judgeQuestion(text, contextLines)
-          trigger = verdict === undefined ? isQuestion(text) : verdict
+          trigger = verdict === undefined ? isPrompt(text) : verdict
           note(`judge=${String(verdict)} trigger=${String(trigger)} ${text.slice(0, 40)}`)
         } else {
-          trigger = isQuestion(text)
+          trigger = isPrompt(text)
         }
       }
       note(`append ${source} trigger=${String(trigger)} ${text.slice(0, 40)}`)
