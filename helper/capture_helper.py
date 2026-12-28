@@ -38,6 +38,9 @@ OUT_RATE = 16000
 FRAME_MS = 20
 DEVICE_CHECK_SECONDS = 2.0
 
+# One diagnostic per vanished pinned device instead of one per capture attempt.
+_warned: set = set()
+
 # The Host reads stdout as UTF-8; Windows would otherwise pick the ANSI codepage
 # for a piped stream and mangle non-ASCII device names.
 for stream in (sys.stdout, sys.stderr):
@@ -147,7 +150,14 @@ def mic_candidates(pa, wanted: str | None) -> list:
     """Ordered microphone candidates: pinned match, else the system default first."""
     devices = wasapi_inputs(pa)
     if wanted:
-        return [d for d in devices if wanted.lower() in d["name"].lower()]
+        pinned = [d for d in devices if wanted.lower() in d["name"].lower()]
+        if pinned:
+            return pinned
+        # The saved microphone is no longer present: follow the default input
+        # rather than failing mic capture for the whole session.
+        if _warned.add(("mic", wanted)):
+            print(f"pinned microphone {wanted!r} is gone; following the default input", file=sys.stderr)
+        wanted = None
     result = []
     try:
         name = pa.get_default_input_device_info()["name"]
@@ -164,7 +174,11 @@ def pick_system(pa, wanted: str | None):
     if wanted:
         matches = [d for d in pa.get_loopback_device_info_generator() if wanted.lower() in d["name"].lower()]
         if not matches:
-            raise RuntimeError(f"no loopback device matches {wanted!r}")
+            # A pinned device that is gone (unplugged headset, switched output)
+            # falls back to the current default instead of failing the channel.
+            if _warned.add(("system", wanted)):
+                print(f"pinned loopback {wanted!r} is gone; following the default output", file=sys.stderr)
+            return default_loopback(pa)
         return matches[0], default_output(pa)
     loopback, output = default_loopback(pa)
     if loopback is None:
